@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Last Lift",
+    "slug": "last-lift",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios"],
+    "ios": { "supportsTablet": false },
+    "plugins": ["expo-sqlite"]
+  }
+}
