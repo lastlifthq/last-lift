@@ -6,7 +6,8 @@
   "scripts": {
     "start": "expo start",
     "test": "tsx --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "link": "node scripts/snack-link.mjs"
   },
   "dependencies": {
     "expo": "~58.0.0",
