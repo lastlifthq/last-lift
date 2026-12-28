@@ -1,97 +1,99 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { Exercise } from '../data/store';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { BankPick, Exercise, ExerciseSummary } from '../data/store';
+import { guideFor, type BankExercise } from '../library/exercises';
 import { showError, useApp } from './app';
 import { Button, LinkButton } from './components';
-import { color, TAP } from './theme';
+import { ExerciseSearch } from './ExerciseSearch';
+import { Guide } from './Guide';
+import { color } from './theme';
 
-/** Search your exercises, pick several, or type a new name to create one. */
+/** Pick several exercises, read how to do one, or type a new name to create one. */
 export function ExercisePicker({ visible, alreadyAdded, onClose, onAdd }: {
   visible: boolean; alreadyAdded: number[]; onClose: () => void; onAdd: (exercises: Exercise[]) => void;
 }) {
   const { store } = useApp();
-  const [all, setAll] = useState<Exercise[]>([]);
-  const [text, setText] = useState('');
+  const [all, setAll] = useState<ExerciseSummary[]>([]);
   const [picked, setPicked] = useState<Exercise[]>([]);
+  const [reading, setReading] = useState<{ title: string; guide: BankExercise; pick: () => void; picked: boolean } | null>(null);
 
   useEffect(() => {
     if (!visible) return;
-    setText('');
     setPicked([]);
+    setReading(null);
     store.listExercises().then(setAll, showError);
   }, [visible, store]);
 
-  const query = text.trim().replace(/\s+/g, ' ');
-  const matches = all.filter((e) => e.name.toLowerCase().includes(query.toLowerCase()));
-  const isNew = query !== '' && !all.some((e) => e.name.toLowerCase() === query.toLowerCase());
+  const has = (id: number) => picked.some((e) => e.id === id);
+  const toggle = (exercise: Exercise) =>
+    setPicked((now) => (now.some((e) => e.id === exercise.id) ? now.filter((e) => e.id !== exercise.id) : [...now, exercise]));
+  const pickNew = (exercise: Exercise) =>
+    setPicked((now) => (alreadyAdded.includes(exercise.id) || now.some((e) => e.id === exercise.id) ? now : [...now, exercise]));
 
-  function toggle(exercise: Exercise) {
-    setPicked((now) =>
-      now.some((e) => e.id === exercise.id) ? now.filter((e) => e.id !== exercise.id) : [...now, exercise]);
-  }
-
-  async function create() {
+  async function addFromBank({ id, name }: BankPick) {
     try {
-      const exercise = await store.addExercise(query);
+      const [exercise] = await store.addFromBank([{ id, name }]);
       setAll(await store.listExercises());
-      setPicked((now) => (now.some((e) => e.id === exercise.id) ? now : [...now, exercise]));
-      setText('');
+      if (exercise) pickNew(exercise);
     } catch (error) {
       showError(error);
     }
+  }
+
+  async function create(name: string) {
+    try {
+      const exercise = await store.addExercise(name);
+      setAll(await store.listExercises());
+      pickNew(exercise);
+    } catch (error) {
+      showError(error);
+      throw error;
+    }
+  }
+
+  function read(exercise: ExerciseSummary) {
+    const guide = guideFor(exercise);
+    if (!guide) return;
+    const done = has(exercise.id) || alreadyAdded.includes(exercise.id);
+    setReading({ title: exercise.name, guide, picked: done, pick: () => toggle(exercise) });
   }
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={styles.sheet}>
         <View style={styles.top}>
-          <Text accessibilityRole="header" style={styles.title}>Add exercises</Text>
-          <LinkButton label="Cancel" onPress={onClose} />
+          {reading && <LinkButton label="‹ All exercises" accessibilityLabel="All exercises" onPress={() => setReading(null)} />}
+          {!reading && <Text accessibilityRole="header" style={styles.title}>Add exercises</Text>}
+          {!reading && <LinkButton label="Cancel" onPress={onClose} />}
         </View>
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => { if (isNew) void create(); }}
-          submitBehavior="submit"
-          placeholder="Search or type a new exercise"
-          placeholderTextColor={color.soft}
-          accessibilityLabel="Search or type a new exercise"
-          autoCorrect={false}
-          autoCapitalize="sentences"
-          returnKeyType="done"
-          maxLength={60}
-          style={styles.input}
-        />
-        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.list}>
-          {isNew && <Button kind="quiet" label={`Create “${query}”`} onPress={() => void create()} />}
-          {matches.map((exercise) => {
-            const added = alreadyAdded.includes(exercise.id);
-            const on = added || picked.some((e) => e.id === exercise.id);
-            return (
-              <Pressable
-                key={exercise.id}
-                accessibilityRole="checkbox"
-                accessibilityLabel={exercise.name}
-                accessibilityState={{ checked: on, disabled: added }}
-                disabled={added}
-                onPress={() => toggle(exercise)}
-                style={[styles.row, on && styles.rowOn]}
-              >
-                <Text style={styles.name}>{exercise.name}</Text>
-                <Text style={styles.mark}>{added ? 'Added' : on ? '✓' : ''}</Text>
-              </Pressable>
-            );
-          })}
-          {all.length === 0 && !isNew && (
-            <Text style={styles.hint}>Type any name above, like “Bench press”, to create your first exercise.</Text>
-          )}
-        </ScrollView>
-        <View style={styles.bottom}>
-          <Button
-            label={picked.length === 0 ? 'Pick an exercise' : `Add ${picked.length} exercise${picked.length === 1 ? '' : 's'}`}
-            disabled={picked.length === 0}
-            onPress={() => onAdd(picked)}
+        {reading && (
+          <ScrollView contentContainerStyle={styles.guide}>
+            <Text accessibilityRole="header" style={styles.title}>{reading.title}</Text>
+            <Guide exercise={reading.guide} />
+          </ScrollView>
+        )}
+        {/* Hidden rather than closed while reading, so your search and filters are still there after. */}
+        <View style={reading ? styles.hidden : styles.search}>
+          <ExerciseSearch
+            exercises={all}
+            onOpen={read}
+            onOpenBank={(guide) => setReading({ title: guide.name, guide, picked: false, pick: () => void addFromBank(guide) })}
+            onAdd={(pick) => void addFromBank(pick)}
+            onCreate={create}
+            checked={{ ids: picked.map((e) => e.id), locked: alreadyAdded, toggle }}
           />
+        </View>
+        <View style={styles.bottom}>
+          {reading ? (
+            <Button label={reading.picked ? 'Already picked' : 'Pick this exercise'} disabled={reading.picked}
+              onPress={() => { reading.pick(); setReading(null); }} />
+          ) : (
+            <Button
+              label={picked.length === 0 ? 'Pick an exercise' : `Add ${picked.length} exercise${picked.length === 1 ? '' : 's'}`}
+              disabled={picked.length === 0}
+              onPress={() => onAdd(picked)}
+            />
+          )}
         </View>
       </View>
     </Modal>
@@ -102,12 +104,8 @@ const styles = StyleSheet.create({
   sheet: { flex: 1, backgroundColor: color.floor },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
   title: { fontSize: 24, fontWeight: '800', color: color.ink },
-  input: { marginHorizontal: 16, minHeight: TAP, borderRadius: 12, backgroundColor: color.card, paddingHorizontal: 16, fontSize: 18, color: color.ink, borderWidth: 1, borderColor: color.line },
-  list: { padding: 16, gap: 8 },
-  row: { minHeight: TAP, borderRadius: 12, backgroundColor: color.card, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  rowOn: { backgroundColor: color.blueWash },
-  name: { flex: 1, fontSize: 18, fontWeight: '600', color: color.ink },
-  mark: { fontSize: 16, fontWeight: '700', color: color.blue },
-  hint: { fontSize: 17, lineHeight: 24, color: color.soft, paddingVertical: 12 },
+  search: { flex: 1 },
+  hidden: { display: 'none' },
+  guide: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
   bottom: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 36 },
 });

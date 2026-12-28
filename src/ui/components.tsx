@@ -54,6 +54,39 @@ export function Header({ title, left, right, inList = false }: {
   );
 }
 
+/** A small on/off choice, used for filters. */
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && styles.dim]}
+    >
+      <Text style={[styles.chipText, on && styles.chipTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A row where exactly one choice is on. */
+export function Segments<T extends string>({ options, value, onChange }: {
+  options: { value: T; label: string }[]; value: T; onChange: (value: T) => void;
+}) {
+  return (
+    <View style={styles.segments}>
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: on }}
+            onPress={() => onChange(option.value)} style={[styles.segment, on && styles.segmentOn]}>
+            <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 export function Card({ children }: { children: ReactNode }) {
   return <View style={styles.card}>{children}</View>;
 }
@@ -78,6 +111,15 @@ const styles = StyleSheet.create({
   headerRow: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 30, fontWeight: '800', color: color.ink },
   card: { backgroundColor: color.card, borderRadius: 16, padding: 16, gap: 12 },
+  chip: { minHeight: 44, borderRadius: 22, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: color.card, borderWidth: 1, borderColor: color.line },
+  chipOn: { backgroundColor: color.blue, borderColor: color.blue },
+  chipText: { fontSize: 16, fontWeight: '600', color: color.ink },
+  chipTextOn: { color: color.onBlue },
+  segments: { flexDirection: 'row', backgroundColor: color.line, borderRadius: 12, padding: 3 },
+  segment: { flex: 1, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segmentOn: { backgroundColor: color.card },
+  segmentText: { fontSize: 16, fontWeight: '600', color: color.soft },
+  segmentTextOn: { color: color.ink, fontWeight: '800' },
   empty: { paddingVertical: 24, gap: 6 },
   emptyTitle: { fontSize: 20, fontWeight: '700', color: color.ink },
   emptyDetail: { fontSize: 17, lineHeight: 24, color: color.soft },

@@ -6,9 +6,10 @@ export type Route =
   | { screen: 'home' }
   | { screen: 'editWorkout'; workoutId: number | null }
   | { screen: 'session' }
-  | { screen: 'exercise'; exerciseId: number; name: string };
+  | { screen: 'plans' }
+  | { screen: 'exercise'; exerciseId: number; name: string; bankId: string | null };
 
-export type Tab = 'workouts' | 'exercises';
+export type Tab = 'workouts' | 'exercises' | 'progress';
 
 export interface AppContextValue {
   store: Store;

@@ -1,8 +1,13 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { BankExercise } from '../library/exercises';
 import { formatDay } from '../logic/entry';
+import { ProgressTab } from './ProgressTab';
+import { ExerciseSearch } from '../ui/ExerciseSearch';
 import { showError, useApp, useLoad, type Tab } from '../ui/app';
 import { Button, Card, Empty, Header, LinkButton } from '../ui/components';
+import { GuideSheet } from '../ui/Guide';
 import { color, TAP } from '../ui/theme';
 
 export function HomeScreen() {
@@ -10,9 +15,13 @@ export function HomeScreen() {
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.screen}>
-      <View style={styles.content}>{tab === 'workouts' ? <Workouts /> : <Exercises />}</View>
+      <View style={styles.content}>
+        {tab === 'workouts' && <Workouts />}
+        {tab === 'exercises' && <Exercises />}
+        {tab === 'progress' && <ProgressTab />}
+      </View>
       <View style={[styles.tabs, { paddingBottom: insets.bottom }]}>
-        {(['workouts', 'exercises'] as Tab[]).map((name) => (
+        {(['workouts', 'exercises', 'progress'] as Tab[]).map((name) => (
           <Pressable
             key={name}
             accessibilityRole="tab"
@@ -21,7 +30,7 @@ export function HomeScreen() {
             style={styles.tab}
           >
             <Text style={[styles.tabText, tab === name && styles.tabOn]}>
-              {name === 'workouts' ? 'Workouts' : 'Exercises'}
+              {name === 'workouts' ? 'Workouts' : name === 'exercises' ? 'Exercises' : 'Progress'}
             </Text>
           </Pressable>
         ))}
@@ -62,7 +71,7 @@ function Workouts() {
       {data?.workouts.length === 0 && (
         <Empty
           title="Make your first workout"
-          detail="Pick the exercises and that’s it. You enter reps and weight as you lift, and next time you’ll see what you did."
+          detail="Start from a ready-made one, or pick your own exercises. You enter reps and weight as you lift, and next time you’ll see what you did."
         />
       )}
       {data?.workouts.map((workout) => (
@@ -87,6 +96,7 @@ function Workouts() {
           onPress={() => open({ screen: 'editWorkout', workoutId: null })}
         />
       )}
+      {data && <Button kind="quiet" label="Browse ready-made workouts" onPress={() => open({ screen: 'plans' })} />}
     </ScrollView>
   );
 }
@@ -94,26 +104,21 @@ function Workouts() {
 function Exercises() {
   const { store, open } = useApp();
   const [exercises] = useLoad(store.listExercises);
+
+  const [reading, setReading] = useState<BankExercise | null>(null);
+
+  if (!exercises) return null;
   return (
-    <ScrollView contentContainerStyle={styles.list}>
-      <Header inList title="Exercises" />
-      {exercises?.length === 0 && (
-        <Empty title="No exercises yet" detail="Create them while making a workout. Their history will show up here." />
-      )}
-      {exercises?.map((exercise) => (
-        <Pressable
-          key={exercise.id}
-          accessibilityRole="button"
-          onPress={() => open({ screen: 'exercise', exerciseId: exercise.id, name: exercise.name })}
-          style={({ pressed }) => [styles.exercise, pressed && { opacity: 0.6 }]}
-        >
-          <Text style={styles.exerciseName}>{exercise.name}</Text>
-          <Text style={styles.cardText}>
-            {exercise.lastDone === null ? 'Never done' : `Last done ${formatDay(exercise.lastDone)}`}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <>
+      <ExerciseSearch
+        exercises={exercises}
+        header={<Header inList title="Exercises" />}
+        detail={(exercise) => (exercise.lastDone === null ? 'Never done' : `Last done: ${formatDay(exercise.lastDone)}`)}
+        onOpen={(exercise) => open({ screen: 'exercise', exerciseId: exercise.id, name: exercise.name, bankId: exercise.bankId })}
+        onOpenBank={setReading}
+      />
+      <GuideSheet exercise={reading} onClose={() => setReading(null)} />
+    </>
   );
 }
 
@@ -133,6 +138,4 @@ const styles = StyleSheet.create({
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cardTitle: { flex: 1, fontSize: 22, fontWeight: '800', color: color.ink },
   cardText: { fontSize: 16, lineHeight: 22, color: color.soft },
-  exercise: { backgroundColor: color.card, borderRadius: 12, padding: 16, gap: 4 },
-  exerciseName: { fontSize: 18, fontWeight: '700', color: color.ink },
 });

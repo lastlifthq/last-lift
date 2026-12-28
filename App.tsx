@@ -7,6 +7,7 @@ import { createStore, type Store } from './src/data/store';
 import { EditWorkoutScreen } from './src/screens/EditWorkoutScreen';
 import { ExerciseScreen } from './src/screens/ExerciseScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { PlansScreen } from './src/screens/PlansScreen';
 import { SessionScreen } from './src/screens/SessionScreen';
 import { AppContext, type Route, type Tab } from './src/ui/app';
 import { Button, Empty } from './src/ui/components';
@@ -57,7 +58,8 @@ function Main() {
           {route.screen === 'home' && <HomeScreen />}
           {route.screen === 'editWorkout' && <EditWorkoutScreen workoutId={route.workoutId} />}
           {route.screen === 'session' && <SessionScreen />}
-          {route.screen === 'exercise' && <ExerciseScreen exerciseId={route.exerciseId} name={route.name} />}
+          {route.screen === 'plans' && <PlansScreen />}
+          {route.screen === 'exercise' && <ExerciseScreen exerciseId={route.exerciseId} name={route.name} bankId={route.bankId} />}
         </AppContext.Provider>
       )}
     </View>

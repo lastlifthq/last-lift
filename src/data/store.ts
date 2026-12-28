@@ -1,7 +1,9 @@
 import type { Database } from './database';
+import type { LoggedSetRow } from '../logic/progress';
 import { migrate } from './migrations';
 
-export interface Exercise { id: number; name: string }
+export interface Exercise { id: number; name: string; bankId: string | null }
+export interface BankPick { id: string; name: string }
 export interface ExerciseSummary extends Exercise { lastDone: number | null }
 export interface Workout { id: number; name: string; exercises: Exercise[] }
 export interface LoggedSet { reps: number | null; weight: number | null }
@@ -11,6 +13,7 @@ export interface SessionExercise {
   id: number;
   exerciseId: number;
   name: string;
+  bankId: string | null;
   sets: CurrentSet[];
   /** Null means this exercise has never been logged before. */
   last: PastSession | null;
@@ -103,8 +106,8 @@ export async function createStore(db: Database, now: () => number = Date.now) {
       'SELECT id, workout_name AS workoutName, started_at AS startedAt FROM sessions WHERE finished_at IS NULL',
     );
     if (!session) return null;
-    const rows = await db.all<{ id: number; exerciseId: number; name: string }>(
-      `SELECT se.id, se.exercise_id AS exerciseId, e.name
+    const rows = await db.all<{ id: number; exerciseId: number; name: string; bankId: string | null }>(
+      `SELECT se.id, se.exercise_id AS exerciseId, e.name, e.bank_id AS bankId
          FROM session_exercises se JOIN exercises e ON e.id = se.exercise_id
         WHERE se.session_id = ? ORDER BY se.position, se.id`,
       [session.id],
@@ -129,6 +132,23 @@ export async function createStore(db: Database, now: () => number = Date.now) {
     }
   }
 
+  async function fromBank(picks: BankPick[]): Promise<Exercise[]> {
+    const added: Exercise[] = [];
+    for (const pick of picks) {
+      const found =
+        (await first<Exercise>('SELECT id, name, bank_id AS bankId FROM exercises WHERE bank_id = ?', [pick.id])) ??
+        (await first<Exercise>('SELECT id, name, bank_id AS bankId FROM exercises WHERE name = ?', [pick.name]));
+      if (found) {
+        await db.run('UPDATE exercises SET hidden = 0, bank_id = COALESCE(bank_id, ?) WHERE id = ?', [pick.id, found.id]);
+        added.push({ ...found, bankId: found.bankId ?? pick.id });
+      } else {
+        const { lastId } = await db.run('INSERT INTO exercises (name, bank_id, created_at) VALUES (?, ?, ?)', [pick.name, pick.id, now()]);
+        added.push({ id: lastId, name: pick.name, bankId: pick.id });
+      }
+    }
+    return added;
+  }
+
   // Finished sessions are never changed: every write below checks for this.
   const IN_OPEN_SESSION = `session_exercise_id IN (
     SELECT se.id FROM session_exercises se JOIN sessions s ON s.id = se.session_id WHERE s.finished_at IS NULL)`;
@@ -137,7 +157,7 @@ export async function createStore(db: Database, now: () => number = Date.now) {
     // ----- Exercises -----
     listExercises: inTurn(() =>
       db.all<ExerciseSummary>(
-        `SELECT e.id, e.name,
+        `SELECT e.id, e.name, e.bank_id AS bankId,
                 (SELECT MAX(s.started_at) FROM session_exercises se JOIN sessions s ON s.id = se.session_id
                   WHERE se.exercise_id = e.id AND s.finished_at IS NOT NULL
                     AND EXISTS (SELECT 1 FROM sets st WHERE st.session_exercise_id = se.id AND ${LOGGED})) AS lastDone
@@ -147,14 +167,17 @@ export async function createStore(db: Database, now: () => number = Date.now) {
     /** Adds an exercise. A name that already exists gives back that exercise with its history. */
     addExercise: inTurn(async (name: string): Promise<Exercise> => {
       const clean = cleanName(name, 'exercise');
-      const existing = await first<Exercise>('SELECT id, name FROM exercises WHERE name = ?', [clean]);
+      const existing = await first<Exercise>('SELECT id, name, bank_id AS bankId FROM exercises WHERE name = ?', [clean]);
       if (existing) {
         await db.run('UPDATE exercises SET hidden = 0 WHERE id = ?', [existing.id]);
         return existing;
       }
       const { lastId } = await db.run('INSERT INTO exercises (name, created_at) VALUES (?, ?)', [clean, now()]);
-      return { id: lastId, name: clean };
+      return { id: lastId, name: clean, bankId: null };
     }),
+
+    /** Adds exercises from the built-in bank, reusing the ones you already have along with their history. */
+    addFromBank: inTurn((picks: BankPick[]) => transaction(() => fromBank(picks))),
 
     renameExercise: inTurn(async (id: number, name: string): Promise<string> => {
       const clean = cleanName(name, 'exercise');
@@ -174,16 +197,25 @@ export async function createStore(db: Database, now: () => number = Date.now) {
     exerciseHistory: inTurn((exerciseId: number) => pastSessions(exerciseId, -1)),
     lastTime: inTurn(lastTime),
 
+    /** Every set ever finished for an exercise, oldest first, for the Progress tab. */
+    allSets: inTurn((exerciseId: number) =>
+      db.all<LoggedSetRow>(
+        `SELECT s.started_at AS startedAt, st.reps, st.weight
+           FROM sets st JOIN session_exercises se ON se.id = st.session_exercise_id JOIN sessions s ON s.id = se.session_id
+          WHERE se.exercise_id = ? AND s.finished_at IS NOT NULL AND ${LOGGED}
+          ORDER BY s.started_at, st.id`, [exerciseId],
+      )),
+
     // ----- Saved workouts -----
     listWorkouts: inTurn(async (): Promise<Workout[]> => {
       const workouts = await db.all<{ id: number; name: string }>('SELECT id, name FROM workouts ORDER BY id');
       const rows = await db.all<Exercise & { workoutId: number }>(
-        `SELECT we.workout_id AS workoutId, e.id, e.name
+        `SELECT we.workout_id AS workoutId, e.id, e.name, e.bank_id AS bankId
            FROM workout_exercises we JOIN exercises e ON e.id = we.exercise_id ORDER BY we.position`,
       );
       return workouts.map((w) => ({
         ...w,
-        exercises: rows.filter((r) => r.workoutId === w.id).map(({ id, name }) => ({ id, name })),
+        exercises: rows.filter((r) => r.workoutId === w.id).map(({ id, name, bankId }) => ({ id, name, bankId })),
       }));
     }),
 
@@ -202,6 +234,16 @@ export async function createStore(db: Database, now: () => number = Date.now) {
         return workoutId;
       });
     }),
+
+    /** Saves ready-made workouts as your own, so you can change them however you like. */
+    addWorkouts: inTurn((days: { name: string; exercises: BankPick[] }[]) =>
+      transaction(async () => {
+        for (const day of days) {
+          const exercises = await fromBank(day.exercises);
+          const { lastId } = await db.run('INSERT INTO workouts (name, created_at) VALUES (?, ?)', [day.name, now()]);
+          await writeWorkoutExercises(lastId, [...new Set(exercises.map((e) => e.id))]);
+        }
+      })),
 
     /** Deletes the saved list only. Sessions done with it stay in history. */
     deleteWorkout: inTurn(async (id: number) => {

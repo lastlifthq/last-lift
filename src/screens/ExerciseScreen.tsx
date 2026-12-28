@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { guideFor } from '../library/exercises';
 import { describeSet, formatDay } from '../logic/entry';
 import { confirm, showError, useApp, useLoad } from '../ui/app';
 import { Button, Card, Empty, Header, LinkButton } from '../ui/components';
+import { Guide } from '../ui/Guide';
 import { color, TAP } from '../ui/theme';
 
-export function ExerciseScreen({ exerciseId, name: startName }: { exerciseId: number; name: string }) {
+export function ExerciseScreen({ exerciseId, name: startName, bankId }: { exerciseId: number; name: string; bankId: string | null }) {
   const { store, back } = useApp();
   const [history] = useLoad(() => store.exerciseHistory(exerciseId));
   const [name, setName] = useState(startName);
+  // Found once, from the name it had when opened, so renaming it here doesn't hide the guide.
+  const guide = guideFor({ name: startName, bankId });
   const [draft, setDraft] = useState<string | null>(null);
 
   async function rename() {
@@ -42,6 +46,8 @@ export function ExerciseScreen({ exerciseId, name: startName }: { exerciseId: nu
             <Button kind="quiet" label="Cancel" onPress={() => setDraft(null)} />
           </Card>
         )}
+        {guide && <Card><Guide exercise={guide} /></Card>}
+        <Text style={styles.section}>History</Text>
         {history?.length === 0 && (
           <Empty title="You haven’t done this one yet" detail="Finish a workout that includes it and each session will be listed here." />
         )}
@@ -71,6 +77,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   list: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
   input: { minHeight: TAP, borderRadius: 12, paddingHorizontal: 16, fontSize: 18, color: color.ink, borderWidth: 1, borderColor: color.line },
+  section: { fontSize: 22, fontWeight: '800', color: color.ink, marginTop: 8 },
   day: { fontSize: 18, fontWeight: '800', color: color.ink },
   workout: { fontSize: 16, color: color.soft },
   set: { flexDirection: 'row', justifyContent: 'space-between' },

@@ -4,7 +4,7 @@ import type { Database } from './database';
  * Each entry upgrades the database by one version. Only ever add to the end:
  * phones that already have data run just the entries they are missing.
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE exercises (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -55,6 +55,11 @@ const MIGRATIONS: string[] = [
     weight REAL
   );
   CREATE INDEX sets_by_session_exercise ON sets(session_exercise_id);
+  `,
+  // Links an exercise to its guide in the built-in bank, so renaming it keeps the guide.
+  `
+  ALTER TABLE exercises ADD COLUMN bank_id TEXT;
+  CREATE UNIQUE INDEX exercises_by_bank ON exercises(bank_id) WHERE bank_id IS NOT NULL;
   `,
 ];
 

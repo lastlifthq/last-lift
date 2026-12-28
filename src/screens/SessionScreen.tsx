@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Session, SessionExercise } from '../data/store';
+import { guideFor } from '../library/exercises';
 import { applyKey, describeSet, entryText, formatDay, parseEntry, type Field, type Key } from '../logic/entry';
 import { confirm, showError, useApp } from '../ui/app';
 import { Button, Header, LinkButton } from '../ui/components';
@@ -179,8 +180,8 @@ export function SessionScreen() {
           >
             <View style={styles.cardTop}>
               <Text accessibilityRole="header" style={styles.name}>{exercise.name}</Text>
-              <LinkButton label="History" accessibilityLabel={`${exercise.name} history`}
-                onPress={() => open({ screen: 'exercise', exerciseId: exercise.exerciseId, name: exercise.name })} />
+              <LinkButton label={guideFor(exercise) ? 'How to' : 'History'} accessibilityLabel={`${exercise.name}, how to and history`}
+                onPress={() => open({ screen: 'exercise', exerciseId: exercise.exerciseId, name: exercise.name, bankId: exercise.bankId })} />
             </View>
             <Text style={styles.when}>
               {exercise.last
